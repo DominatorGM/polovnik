@@ -62,6 +62,9 @@ dialog{border:0;padding:0;color:var(--ink);background:var(--bg);width:100%;max-w
 .kb4{display:grid;grid-template-columns:repeat(4,1fr);background:var(--cob);color:var(--onc);border-radius:8px;text-align:center;padding:10px 4px}.kb4 b{display:block;font:800 32px/1 var(--disp)}.kb4 span{font-size:13px}
 .steps{padding-left:22px;display:grid;gap:8px}
 #toast{position:fixed;z-index:20;left:50%;bottom:calc(76px + env(safe-area-inset-bottom));transform:translateX(-50%);width:max-content;max-width:calc(100vw - 32px);background:#fff;color:var(--ink);border-radius:8px;padding:8px 8px 8px 16px;display:none;gap:12px;align-items:center;box-shadow:0 0 0 1.5px #f3c3d0,0 8px 24px rgb(176 66 107/.18)}#toast.on{display:flex}#toast button{flex:none;min-height:40px;padding:0 12px;color:var(--link);font-weight:600}#toast span{padding:8px 8px 8px 0}
+.toshop{position:sticky;z-index:4;bottom:calc(70px + env(safe-area-inset-bottom));margin:26px auto 0;max-width:520px}.toshop .btn{width:100%;min-height:58px;justify-content:space-between;padding:9px 16px 9px 18px;text-align:left;border-radius:12px;box-shadow:0 0 0 4px var(--bg),0 8px 22px rgb(176 66 107/.22)}.toshop span{flex:1;line-height:1.25}.toshop small{display:block;font-size:14px;font-weight:400}
+body[data-tab=menu] #main,body[data-tab=event] #main{padding-bottom:calc(70px + env(safe-area-inset-bottom))}#toast{padding-right:4px;gap:4px}#toast .tx{width:44px;min-height:44px;padding:0;display:grid;place-items:center;color:var(--mut)}
+body[data-tab=menu] #toast,body[data-tab=event] #toast{bottom:calc(146px + env(safe-area-inset-bottom))}
 input[type=range]{width:100%;accent-color:var(--acc);height:44px}
 </style>
 <main class="wrap" id="main"></main>
@@ -722,7 +725,11 @@ function ensure(){
 function syncEv(){const e=st.event;let fix=[];st.plan.slots.forEach((s,i)=>{const on=!!(e?.items?.length&&e.date===s.date&&s.meal==='d');if(on){s.ev=true;delete s.rep}else if(s.ev){delete s.ev;if(!D(s.dish))fix.push(i)}else if(!D(s.dish))fix.push(i)});
   if(fix.length)st.plan.slots=generate(st,Math.random,fix)}
 function regen(){if(st.set.start<today()){st.set.start=today()}st.plan.slots=generate(st);save('plan','set')}
-function toast(msg,u){undo=u||null;$('#toast').innerHTML=`<span>${esc(msg)}</span>${u?'<button data-a="undo">Отменить</button>':''}`;$('#toast').classList.add('on');clearTimeout(timers.toast);timers.toast=setTimeout(()=>$('#toast').classList.remove('on'),u?7000:3000)}
+function toast(msg,u){undo=u||null;$('#toast').innerHTML=`<span>${esc(msg)}</span>${u?'<button data-a="undo">Отменить</button>':''}<button data-a="toastx" class="tx" aria-label="Закрыть уведомление">${ic('x')}</button>`;$('#toast').classList.add('on');clearTimeout(timers.toast);timers.toast=setTimeout(hideToast,u?4000:2500)}
+function hideToast(){clearTimeout(timers.toast);$('#toast').classList.remove('on')}
+// нажатие мимо уведомления или прокрутка сразу его убирает
+document.addEventListener('pointerdown',e=>{if(!e.target.closest('#toast'))hideToast()},true);
+document.addEventListener('touchmove',e=>hideToast(),{passive:true});document.addEventListener('wheel',()=>hideToast(),{passive:true});
 function step(msg,secs,fn){const old=Object.fromEntries(secs.map(s=>[s,stored(s)]));fn();save(...secs);render();toast(msg,()=>{for(const s in old)st[s]=JSON.parse(old[s]);save(...secs);render()})}
 
 // ---------- Покупки: общий расчёт ----------
@@ -737,10 +744,11 @@ const NAV=[['menu','Меню','menu'],['event','Праздник','ev'],['shop',
 function render(){
   $('#cityBtn').innerHTML=esc(st.set.city)+ic('down');
   $('#nav').innerHTML=NAV.map(n=>`<button data-a="tab" data-v="${n[0]}" class="${tab===n[0]?'on':''}" ${tab===n[0]?'aria-current="page"':''}>${ic(n[2])}${n[1]}</button>`).join('');
-  const v=VIEW[tab]();$('#hero').innerHTML=v[0];$('#main').innerHTML=v[1];
+  document.body.dataset.tab=tab;const v=VIEW[tab]();$('#hero').innerHTML=v[0];$('#main').innerHTML=v[1];
 }
 const hero=(d,txt,act='')=>`<div class="hero">${d?`<div class="big" ${act}>${plate(d)}</div>`:''}<div class="txt">${txt}</div></div>`;
 const portions=n=>nf(n,1)+' '+(n%1?'порции':pl(n,'порция','порции','порций'));
+const toShop=(src,c)=>`<div class="toshop"><button class="btn" data-a="toshop" data-v="${src}">${ic('shop')}<span>Перейти к списку покупок<small>${c.buy.length?`${c.buy.length} ${pl(c.buy.length,'продукт','продукта','продуктов')}, примерно ${rub(c.sum)}`:'Всё уже есть дома'}</small></span>${ic('go')}</button></div>`;
 const VIEW={
 menu(){
   const sl=st.plan.slots,c=shopCalc(needMenu(st)),b=st.set.budget,over=b&&c.sum>b;
@@ -755,7 +763,7 @@ menu(){
   if(ny&&!st.event?.items?.length)m+=`<section class="gap note y row sp"><b>31 декабря Новый год. Собрать праздничный стол?</b><button class="btn" data-a="nyear">Выбрать гостей</button></section>`;
   const days=[...new Set(sl.map(s=>s.date))];
   m+=`<div class="days">`+days.map(dt=>{const g=st.plan.guests[dt]||0;return`<section class="day"><div class="row sp"><h2>${dname(dt)}</h2><div class="row sm">${g?`<div class="step"><button data-a="guest" data-d="${dt}" data-v="-1" aria-label="Меньше гостей">−</button><b>+${g} ${pl(g,'гость','гостя','гостей')}</b><button data-a="guest" data-d="${dt}" data-v="1" aria-label="Больше гостей">+</button></div>`:`<button class="chip" data-a="guest" data-d="${dt}" data-v="1">Будут гости</button>`}</div></div>${sl.map((s,i)=>s.date===dt?slotRow(s,i):'').join('')}</section>`}).join('')+`</div>`;
-  m+=`<p class="mut sm gap">КБЖУ посчитано по составу, на 100 г готового блюда. Ребёнок считается за 0,6 порции.</p>`;
+  m+=`<p class="mut sm gap">КБЖУ посчитано по составу, на 100 г готового блюда. Ребёнок считается за 0,6 порции.</p>`+toShop('menu',c);
   return[h,m]},
 event(){
   const e=st.event||(st.event=defEvent()),has=e.items.length,n=e.adults+e.kids;
@@ -769,6 +777,7 @@ event(){
   if(want!==has&&e.tier!==tier(n))m+=`<section class="gap note"><p>Число гостей изменилось. Порции пересчитаны, но для ${n} ${pl(n,'гостя','гостей','гостей')} обычно ставят другое число блюд.</p><button class="btn alt" data-a="evgen">Пересобрать стол</button></section>`;
   for(const k in COURSES){const its=e.items.map((x,i)=>[x,i]).filter(x=>x[0].c===k);
     m+=`<section class="day"><div class="row sp"><h2>${COURSES[k]}</h2><button class="chip" data-a="evadd" data-c="${k}">${ic('plus')}Добавить</button></div>${its.length?its.map(([x,i])=>evRow(e,x,i)).join(''):'<p class="mut" style="padding:10px 0">Пока пусто</p>'}</section>`}
+  m+=toShop('ev',c);
   return[h,m]},
 shop(){
   const c=shopCalc(),e=st.event?.items?.length,ss=cityStores(st),L=c.buy;
@@ -891,7 +900,7 @@ function hate(id){st.dish.hate[id]=1;delete st.dish.like[id];const fix=st.plan.s
 function fixBad(){const fix=st.plan.slots.map((s,i)=>!s.ev&&!s.done&&!s.rep&&D(s.dish)&&!allowed(st,D(s.dish))?i:-1).filter(i=>i>=0);if(fix.length){fix.forEach(i=>delete st.plan.slots[i].pin);st.plan.slots=generate(st,Math.random,fix);save('plan')}
   const e=st.event;if(e?.items?.length){const f=e.items.map((x,i)=>!allowed(st,D(x.dish))?i:-1).filter(i=>i>=0);if(f.length){f.forEach(i=>delete e.items[i].pin);e.items=genEvent(st,e,Math.random,f);save('event')}}}
 const A={
-tab(b){tab=b.v;lim=24;render();scrollTo(0,0)},undo(){const u=undo;undo=null;$('#toast').classList.remove('on');u&&u()},close:closeS,
+tab(b){hideToast();tab=b.v;lim=24;render();scrollTo(0,0)},toshop(b){st.shop.src=b.v;save('shop');tab='shop';hideToast();render();scrollTo(0,0)},toastx(){hideToast()},undo(){const u=undo;undo=null;hideToast();u&&u()},close:closeS,
 settings(){openS('settings')},city(){openS('city')},pricehelp(){openS('pricehelp')},
 regen(){step('Подобрано другое меню',['plan','set'],()=>{if(st.set.start<today())st.set.start=today();st.plan.slots=generate(st)})},
 nyear(){st.event={...defEvent('ny'),date:st.plan.slots.find(s=>s.date.endsWith('12-31')).date};save('event');tab='event';render();scrollTo(0,0)},
